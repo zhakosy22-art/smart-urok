@@ -41,19 +41,25 @@ export default async req => {
 
     if (r === "generate" && post) {                       // ИИ: ключ хранится только на сервере
       if (!T) return no;
-      if (!process.env.ANTHROPIC_API_KEY) return J({ error: "На сервере не задана переменная ANTHROPIC_API_KEY (Netlify → Site configuration → Environment variables)" }, 500);
+      if (!process.env.GROQ_API_KEY) return J({ error: "На сервере не задана переменная GROQ_API_KEY (Netlify → Environment variables)" }, 500);
       const target = Math.min(30, Math.max(3, Math.round(Number(b.target)) || 12));
       const prompt = `Ты помощник учителя. Используя ТОЛЬКО приведённый материал урока, составь ${target} тестовых вопросов, в каждом ровно 4 варианта ответа и один верный. Проверяй понимание (причины, применение, порядок шагов, примеры), а не только определения. Смешай уровни сложности: 1 лёгкий, 2 средний, 3 сложный. Не выходи за рамки материала. Сфокусируйся на ${b.part === 2 ? "второй" : "первой"} половине материала. Верни ТОЛЬКО JSON-массив без пояснений: [{"q":"...","options":["...","...","...","..."],"answer":0,"level":1}], answer — индекс верного варианта.\nТема: ${String(b.topic || "")}\nМатериал:\n${String(b.material || "").slice(0, 14000)}`;
-      const res = await fetch("https://api.anthropic.com/v1/messages", {
+      const res = await fetch("https://api.groq.com/openai/v1/chat/completions", {
         method: "POST",
-        headers: { "content-type": "application/json", "x-api-key": process.env.ANTHROPIC_API_KEY, "anthropic-version": "2023-06-01" },
-        // Haiku 5.5: без temperature/top_p/top_k; мышление выключено, чтобы не тратить max_tokens и время (лимит функции ~10 с)
-        body: JSON.stringify({ model: "claude-haiku-5-5", max_tokens: 8000, thinking: { type: "disabled" }, messages: [{ role: "user", content: prompt }] })
+        headers: {
+          "content-type": "application/json",
+          "authorization": "Bearer " + process.env.GROQ_API_KEY
+        },
+        body: JSON.stringify({
+          model: "llama-3.3-70b-versatile",
+          temperature: 0.2,
+          max_tokens: 8000,
+          messages: [{ role: "user", content: prompt }]
+        })
       });
       const d = await res.json().catch(() => ({}));
-      if (!res.ok) return J({ error: "Ошибка Anthropic API (" + res.status + "): " + (d.error?.message || "неизвестная ошибка") }, 502);
-      if (d.stop_reason === "refusal") return J({ error: "ИИ отказался обработать этот материал" }, 502);
-      const txt = (d.content || []).filter(x => x.type === "text").map(x => x.text).join("");   // блоки выбираем по type, а не по номеру
+      if (!res.ok) return J({ error: "Ошибка Groq API (" + res.status + "): " + (d.error?.message || "неизвестная ошибка") }, 502);
+      const txt = d.choices?.[0]?.message?.content || "";
       let arr = null; try { arr = JSON.parse(txt.slice(txt.indexOf("["), txt.lastIndexOf("]") + 1)); } catch { }
       if (!Array.isArray(arr)) return J({ error: d.stop_reason === "max_tokens" ? "Ответ ИИ оборвался — уменьшите материал или число вопросов" : "ИИ вернул ответ не в формате JSON, попробуйте ещё раз" }, 502);
       const qs = arr.flatMap(x => {
@@ -99,7 +105,9 @@ export default async req => {
     if (r === "finish" && post) {                         // проверка ответов на сервере
       const a = await mine(); if (!a || a.status !== "doing") return J({ error: "bad" }, 403);
       const t = await get("tests/" + a.testId);
-      a.ok = a.qs.filter((e, i) => e.p[a.ans[i]] === t.qs[e.i].a).length; a.bad = t.k - a.ok; a.status = "done"; a.end = Date.now();
+      // Пропущенные вопросы засчитываются как неправильные; завершение доступно и без ответов.
+      a.ok = a.qs.filter((e, i) => Number.isInteger(a.ans[i]) && e.p[a.ans[i]] === t.qs[e.i].a).length;
+      a.bad = t.k - a.ok; a.status = "done"; a.end = Date.now();
       await put("attempts/" + a.id, a); return J({ ok: a.ok, bad: a.bad, k: t.k });
     }
     return J({ error: "not found" }, 404);
