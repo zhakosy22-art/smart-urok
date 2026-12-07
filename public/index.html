@@ -109,7 +109,7 @@ async join(){if(!V.id)return;try{const t=await api('tests/'+V.id);$('#jt').textC
 quiz(){upd();track()}
 };
 function render(){$('#app').innerHTML=views[V.v]();after[V.v]?.()}
-const upd=()=>{const a=V.att,n=Object.keys(a.ans).length;$('#prog').textContent=`Отвечено: ${n} из ${a.qs.length}`;$('#fin').disabled=n<a.qs.length};
+const upd=()=>{const a=V.att,n=Object.keys(a.ans).length;$('#prog').textContent=`Отвечено: ${n} из ${a.qs.length}`;$('#fin').disabled=false};
 const call=(p,b)=>api(p,{id:V.att.id,tok:V.att.tok,...b}).catch(e=>toast(e.error||'Ошибка связи'));
 
 function track(){let away=false,last=0;
