@@ -22,7 +22,7 @@ export default async req => {
   const who = async () => { const t = req.headers.get("x-key"), s = t ? await get("sessions/" + t) : null; return s && s.exp > Date.now() ? s.uid : null; };   // сессия читается только в запросах учителя
   const mine = async () => { const a = await get("attempts/" + b.id); return a && a.tok === b.tok ? a : null; };
   try {
-    if (r === "ping") return J({ ok: !!(await who()) });
+    if (r === "ping") return J({ ok: !!(await who()), v: 3 });   // v — версия, клиент сверяет её со своей
 
     if (r === "register" && post) {                       // регистрация учителя
       const email = String(b.email || "").trim().toLowerCase(), first = String(b.first || "").trim(), last = String(b.last || "").trim(), pw = String(b.password || "");
@@ -102,7 +102,7 @@ export default async req => {
           qs: shuf(c).map(i => ({ i, p: shuf(t.qs[i].o.map((_, j) => j)) })) };
         await put("attempts/" + id2, a);
       }
-      return J({ id: a.id, tok: a.tok, topic: t.topic, qs: view(a, t), ans: a.ans, sw: a.sw });
+      return J({ id: a.id, tok: a.tok, topic: t.topic, qs: view(a, t), ans: a.ans, sw: a.sw, seq: a.seq || 0 });   // seq: при возврате в тест счётчик продолжается, а не начинается с 1
     }
 
     if (r === "sync" && post) {                           // клиент присылает ПОЛНОЕ состояние (ответы + события) — запросы не затирают друг друга
@@ -111,11 +111,22 @@ export default async req => {
       a.seq = seq; a.ans = cleanAns(b.ans, a); a.sw = cleanSw(b.sw); await put("attempts/" + a.id, a); return J({ ok: 1 });
     }
 
+    if (r === "answer" && post) {                         // совместимость со старой версией index.html
+      const a = await mine(); if (!a || a.status !== "doing") return J({ error: "bad" }, 403);
+      const qi = Number(b.qi), pos = Number(b.pos);
+      if (Number.isInteger(qi) && a.qs[qi] && Number.isInteger(pos) && pos >= 0 && pos < a.qs[qi].p.length) { a.ans[qi] = pos; await put("attempts/" + a.id, a); }
+      return J({ ok: 1 });
+    }
+    if (r === "event" && post) {                          // совместимость со старой версией index.html
+      const a = await mine(); if (!a || a.status !== "doing" || !["hidden", "blur", "back"].includes(b.e)) return J({ error: "bad" }, 403);
+      a.sw.push({ t: Date.now(), e: b.e }); await put("attempts/" + a.id, a); return J({ ok: 1 });
+    }
+
     if (r === "finish" && post) {                         // итог считается по ответам из самого запроса и проверяется на сервере
       const a = await mine(); if (!a) return J({ error: "bad" }, 403);
       if (a.status === "done") return J({ error: "Тест уже завершён" }, 409);
       const t = await get("tests/" + a.testId);
-      a.ans = cleanAns(b.ans, a); if (Array.isArray(b.sw)) a.sw = cleanSw(b.sw);
+      if (b.ans) a.ans = cleanAns(b.ans, a); if (Array.isArray(b.sw)) a.sw = cleanSw(b.sw);   // старый клиент не присылает ответы — берём сохранённые
       if (Object.keys(a.ans).length < a.qs.length) return J({ error: "Ответьте на все вопросы" }, 400);
       a.ok = a.qs.filter((e, i) => e.p[a.ans[i]] === t.qs[e.i].a).length; a.bad = t.k - a.ok; a.status = "done"; a.end = Date.now();
       await put("attempts/" + a.id, a); return J({ ok: a.ok, bad: a.bad, k: t.k });
