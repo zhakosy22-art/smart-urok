@@ -54,7 +54,7 @@ function toast(m){const d=document.createElement('div');d.className='toast';d.te
 
 
 const SAMPLE=`Алгоритм — это конечная последовательность точных и понятных действий, которая приводит к решению задачи. Исполнитель алгоритма — это человек или устройство, которое умеет выполнять заданные команды. Свойство дискретности означает, что алгоритм разбивается на отдельные шаги, выполняемые по порядку. Свойство определённости требует, чтобы каждая команда была понятна исполнителю и не допускала разных толкований. Свойство результативности гарантирует, что алгоритм завершается за конечное число шагов и даёт результат. Свойство массовости означает, что алгоритм подходит для решения целого класса однотипных задач, а не одной задачи. Линейный алгоритм выполняет все команды строго одну за другой без проверок условий. Ветвление позволяет выбрать одно из двух действий в зависимости от того, выполняется ли условие. Цикл используется, когда одну и ту же последовательность команд нужно повторить несколько раз. Блок-схема — это графический способ записи алгоритма, где каждый шаг изображается геометрической фигурой. Ромб в блок-схеме обозначает проверку условия, а прямоугольник обозначает выполнение действия. Словесная запись алгоритма описывает шаги обычными предложениями на естественном языке. Программа — это алгоритм, записанный на языке программирования, понятном компьютеру. Например, алгоритм заваривания чая включает шаги: вскипятить воду, положить заварку, залить водой и подождать три минуты.`;
-let KEY=localStorage.getItem('k')||'',V={v:'home'},stopT=()=>{};
+let KEY=localStorage.getItem('k')||'',V={v:'home'},stopT=()=>{},answerSave=Promise.resolve(),answerSaveFailed=false;
 const api=async(p,b)=>{const r=await fetch('/api/'+p,{method:b?'POST':'GET',headers:{'content-type':'application/json','x-key':KEY},body:b?JSON.stringify(b):undefined});const d=await r.json().catch(()=>({}));if(!r.ok)throw d;return d};
 const link=id=>location.origin+location.pathname+'#t-'+id;
 const go=(v,x={})=>{stopT();V={v,...x};render();scrollTo(0,0)};
@@ -104,7 +104,7 @@ create(){$('#file').onchange=async e=>{const f=e.target.files[0];if(!f)return;co
  catch(x){m.value='';toast('Не удалось прочитать файл. Вставьте текст вручную.')}}},
 async teacher(){try{const {tests}=await api('tests');V.tests=tests;$('#tl').innerHTML=tests.length?tests.sort((a,b)=>b.created-a.created).map(t=>`<div class="card"><b>${esc(t.topic)}</b><div class="mut">Банк: ${t.qs.length} · каждому: ${t.k} · учеников: ${t.n} · код: ${t.id}</div><div class="row" style="margin-top:10px"><button class="btn alt" data-a="mon" data-id="${t.id}">Мониторинг</button><button class="btn alt" data-a="qr" data-id="${t.id}">QR-код</button></div></div>`).join(''):'Тестов пока нет.'}catch(e){KEY='';go('login')}},
 qr(){if(typeof qrcode==='undefined')return;const q=qrcode(0,'M');q.addData(link(V.t.id));q.make();$('#qrbox').innerHTML=`<img alt="QR-код теста" src="${q.createDataURL(8,4)}">`},
-monitor(){const f=async()=>{try{const d=await api('monitor/'+V.id);V.t=d.test;V.A=d.attempts;drawMonitor()}catch(e){}};f();const i=setInterval(f,2500);stopT=()=>{clearInterval(i);stopT=()=>{}}},
+monitor(){const f=async()=>{try{const d=await api('monitor/'+V.id);V.t=d.test;V.A=d.attempts;drawMonitor()}catch(e){}};f();const i=setInterval(f,1000);stopT=()=>{clearInterval(i);stopT=()=>{}}},
 async join(){if(!V.id)return;try{const t=await api('tests/'+V.id);$('#jt').textContent=t.topic}catch(e){$('#jt').textContent='Тест не найден'}},
 quiz(){upd();track()}
 };
@@ -160,9 +160,9 @@ qr(e){go('qr',{t:{id:e.dataset.id,topic:(V.tests||[]).find(x=>x.id===e.dataset.i
 mon(e){go('monitor',{id:e.dataset.id})},
 copy(){navigator.clipboard?.writeText(link(V.t.id)).then(()=>toast('Ссылка скопирована'),()=>toast('Скопируйте ссылку вручную'))},
 async start(){const last=$('#ln').value.trim(),first=$('#fn').value.trim();if(!last||!first)return toast('Введите фамилию и имя');
- try{const att=await api('start',{testId:V.id,last,first});go('quiz',{att,first})}catch(e){toast(e.error||'Ошибка')}},
-opt(e){const a=V.att,i=+e.dataset.i,o=+e.dataset.o;a.ans[i]=o;e.parentNode.querySelectorAll('.opt').forEach(x=>x.classList.toggle('sel',x===e));upd();call('answer',{id:V.att.id,tok:V.att.tok,qi:i,pos:o})},
-async finish(){const first=V.first;stopT();try{const r=await api('finish',{id:V.att.id,tok:V.att.tok});go('result',{r,first})}catch(e){toast(e.error||'Ошибка');track()}},
+ try{const att=await api('start',{testId:V.id,last,first});answerSave=Promise.resolve();answerSaveFailed=false;go('quiz',{att,first})}catch(e){toast(e.error||'Ошибка')}},
+opt(e){const a=V.att,i=+e.dataset.i,o=+e.dataset.o;a.ans[i]=o;e.parentNode.querySelectorAll('.opt').forEach(x=>x.classList.toggle('sel',x===e));upd();answerSave=answerSave.then(async()=>{try{await api('answer',{id:a.id,tok:a.tok,qi:i,pos:o})}catch(err){answerSaveFailed=true;toast(err.error||'Не удалось сохранить ответ')}})},
+async finish(){const first=V.first;$('#fin').disabled=true;try{await answerSave;if(answerSaveFailed)throw{error:'Не удалось сохранить один или несколько ответов. Проверьте связь и выберите ответы ещё раз.'};stopT();const r=await api('finish',{id:V.att.id,tok:V.att.tok});go('result',{r,first})}catch(e){toast(e.error||'Ошибка');if(V.v==='quiz'){upd();track()}}},
 row(e){detail(e.dataset.id)},close(){$('#modal').innerHTML=''},
 async retry(e){await api('retry',{id:e.dataset.id});$('#modal').innerHTML='';toast('Ученик может пройти тест заново')},
 csv(){const d=csv();$('#modal').innerHTML=`<div class="modal"><div><h2>CSV</h2><p class="mut">Скопируйте текст и вставьте в файл .csv или в Excel, либо скачайте файлом.</p><textarea id="csvt" rows="9" readonly>${esc(d)}</textarea><div class="row" style="margin-top:10px"><button class="btn alt" data-a="dl">Скачать файл</button><button class="btn" data-a="close">Закрыть</button></div></div></div>`},
