@@ -161,7 +161,7 @@ mon(e){go('monitor',{id:e.dataset.id})},
 copy(){navigator.clipboard?.writeText(link(V.t.id)).then(()=>toast('Ссылка скопирована'),()=>toast('Скопируйте ссылку вручную'))},
 async start(){const last=$('#ln').value.trim(),first=$('#fn').value.trim();if(!last||!first)return toast('Введите фамилию и имя');
  try{const att=await api('start',{testId:V.id,last,first});go('quiz',{att,first})}catch(e){toast(e.error||'Ошибка')}},
-opt(e){const a=V.att,i=+e.dataset.i,o=+e.dataset.o;a.ans[i]=o;e.parentNode.querySelectorAll('.opt').forEach(x=>x.classList.toggle('sel',x===e));upd();call('answer',{qi:i,pos:o})},
+opt(e){const a=V.att,i=+e.dataset.i,o=+e.dataset.o;a.ans[i]=o;e.parentNode.querySelectorAll('.opt').forEach(x=>x.classList.toggle('sel',x===e));upd();call('answer',{id:V.att.id,tok:V.att.tok,qi:i,pos:o})},
 async finish(){const first=V.first;stopT();try{const r=await api('finish',{id:V.att.id,tok:V.att.tok});go('result',{r,first})}catch(e){toast(e.error||'Ошибка');track()}},
 row(e){detail(e.dataset.id)},close(){$('#modal').innerHTML=''},
 async retry(e){await api('retry',{id:e.dataset.id});$('#modal').innerHTML='';toast('Ученик может пройти тест заново')},
