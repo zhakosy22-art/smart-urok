@@ -41,6 +41,7 @@ const session = async (u) => {
   return t;
 };
 const no = J({ error: "Нужен пароль учителя" }, 401);
+
 export default async (req) => {
   const [r, id] = new URL(req.url).pathname
     .replace(/^\/api\//, "")
@@ -100,38 +101,33 @@ export default async (req) => {
     if (r === "generate" && post) {
       if (!T) return no;
 
-      const apiKey = process.env.GEMINI_API_KEY;
+      const apiKey = process.env.GROQ_API_KEY;
       if (!apiKey)
         return J({
-          error: "На сервере не задана переменная GEMINI_API_KEY (Netlify → Environment variables)"
+          error: "На сервере не задана переменная GROQ_API_KEY (Netlify → Environment variables)"
         }, 500);
 
       const target = Math.min(
         30, Math.max(3, Math.round(Number(b.target)) || 12)
       );
 
-      const prompt = `Ты помощник учителя. Используя ТОЛЬКО приведённый материал урока, составь ${target} тестовых вопросов, в каждом ровно 4 варианта ответа и один верный. Проверяй понимание (причины, применение, порядок шагов, примеры), а не только определения. Смешай уровни сложности: 1 лёгкий, 2 средний, 3 сложный. Не выходи за рамки материала. Сфокусируйся на ${b.part === 2 ? "второй" : "первой"} половине материала. Верни ТОЛЬКО JSON-массив без пояснений: [{"q":"...","options":["...","...","...","..."],"answer":0,"level":1}], answer — индекс верного варианта.
+      const prompt = `Ты помощник учителя. Используя ТОЛЬКО приведённый материал урока, составь ${target} тестовых вопросов, в каждом ровно 4 варианта ответа и один верный. Проверяй понимание (причины, применение, порядок шагов, примеры), а не только определения. Смешай уровни сложности: 1 лёгкий, 2 средний, 3 сложный. Не выходи за рамки материала. Сфокусируйся на ${b.part === 2 ? "второй" : "первой"} половине материала. Верни JSON-объект строго такой структуры: {"questions":[{"q":"...","options":["...","...","...","..."],"answer":0,"level":1}]}. answer — индекс верного варианта от 0 до 3.
 Тема: ${String(b.topic || "")}
 Материал:
 ${String(b.material || "").slice(0, 14000)}`;
-            const endpoint =
-        "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent";
 
-      const res = await fetch(endpoint, {
+      const res = await fetch("https://api.groq.com/openai/v1/chat/completions", {
         method: "POST",
         headers: {
           "content-type": "application/json",
-          "x-goog-api-key": apiKey,
+          authorization: `Bearer ${apiKey}`,
         },
         body: JSON.stringify({
-          contents: [
-            { role: "user", parts: [{ text: prompt }] }
-          ],
-          generationConfig: {
-            responseMimeType: "application/json",
-            temperature: 0.4,
-            maxOutputTokens: 8000,
-          },
+          model: "llama-3.3-70b-versatile",
+          messages: [{ role: "user", content: prompt }],
+          temperature: 0.4,
+          max_tokens: 8000,
+          response_format: { type: "json_object" },
         }),
       });
 
@@ -139,27 +135,25 @@ ${String(b.material || "").slice(0, 14000)}`;
 
       if (!res.ok) {
         const message =
-          d.error?.message || "Неизвестная ошибка Google Gemini API";
+          d.error?.message || "Неизвестная ошибка Groq API";
         return J({
-          error: "Ошибка Gemini API (" + res.status + "): " + message
+          error: "Ошибка Groq API (" + res.status + "): " + message
         }, 502);
       }
 
-      const txt = (d.candidates?.[0]?.content?.parts || [])
-        .map((x) => x.text || "")
-        .join("");
-
-      let arr = null;
+      const txt = d.choices?.[0]?.message?.content || "";
+      let parsed = null;
       try {
-        arr = JSON.parse(txt);
+        parsed = JSON.parse(txt);
       } catch {}
+      const arr = Array.isArray(parsed) ? parsed : parsed?.questions;
 
       if (!Array.isArray(arr))
         return J({
           error:
-            d.candidates?.[0]?.finishReason === "MAX_TOKENS"
+            d.choices?.[0]?.finish_reason === "length"
               ? "Ответ ИИ оборвался — уменьшите материал или число вопросов"
-              : "Gemini вернул ответ не в формате JSON, попробуйте ещё раз"
+              : "Groq вернул ответ не в формате JSON, попробуйте ещё раз"
         }, 502);
 
       const qs = arr.flatMap((x) => {
@@ -182,7 +176,7 @@ ${String(b.material || "").slice(0, 14000)}`;
       });
 
       if (!qs.length)
-        return J({ error: "Gemini не вернул подходящих вопросов" }, 502);
+        return J({ error: "Groq не вернул подходящих вопросов" }, 502);
 
       return J({ qs });
     }
@@ -225,8 +219,9 @@ ${String(b.material || "").slice(0, 14000)}`;
         test: t,
         attempts: await list("attempts/" + id + "_")
       });
-    } 
-      if (r === "retry" && post) {
+    }
+
+    if (r === "retry" && post) {
       if (!T) return no;
       const a = await get("attempts/" + b.id);
       const t = a && await get("tests/" + a.testId);
