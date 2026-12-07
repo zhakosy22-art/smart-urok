@@ -51,7 +51,7 @@ export default async req => {
           "authorization": "Bearer " + process.env.GROQ_API_KEY
         },
         body: JSON.stringify({
-          model: "llama-3.3-70b-versatile",
+          model: "openai/gpt-oss-120b",
           temperature: 0.2,
           max_tokens: 8000,
           messages: [{ role: "user", content: prompt }]
